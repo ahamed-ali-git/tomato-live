@@ -1,0 +1,13 @@
+# AI Usage Disclosure
+
+This project uses AI assistance (Antigravity) during development to accelerate scaffolding, boilerplate generation, database schema design review, OpenAPI documentation, and test authoring for Milestone 1.
+
+## Engineering Review & Guarantees
+
+- All secrets and credentials are loaded from environment variables (`.env`), never hardcoded.
+- `ENABLE_EVAL_ACTORS` defaults to `false` to prevent accidental unauthenticated provisioning.
+- Evaluation actors are generated with random per-run passwords rather than static credentials.
+- Public admin registration was identified during security review and blocked (`PUBLIC_USER_ROLES`); admin accounts are now provisioned exclusively via the env-driven `src/db/seedAdmin.ts` CLI (`npm run admin:create`).
+- JWT verification explicitly checks that the `role` claim belongs to `USER_ROLES`.
+- Type checking (`npm run typecheck`), linting (`npm run lint`), build (`npm run build`), unit/in-memory API tests, and real PostgreSQL/Redis integration tests (`npm test`) were executed directly in the workspace, and reported results reflect actual command outputs.
+- Live HTTP endpoints (`/health`, `/docs/`, `/docs/openapi.json`, `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `/api/eval/actors`) were verified against the compiled `dist/server.js` connected to Docker PostgreSQL 16 and Redis 7.

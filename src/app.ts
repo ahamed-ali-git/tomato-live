@@ -14,6 +14,7 @@ import {
   type EvalActorsRepository,
 } from './modules/eval/eval.service.js';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes.js';
+import { createOpsRouter } from './modules/ops/ops.routes.js';
 import { createOrdersRouter } from './modules/orders/orders.routes.js';
 import { OrdersService } from './modules/orders/orders.service.js';
 import { createPaymentsRouter } from './modules/payments/payments.routes.js';
@@ -84,6 +85,9 @@ export function createApp(deps: AppDependencies = {}) {
 
   // Milestone 4 routes
   app.use('/api/support', createSupportRouter(deps.supportService ?? new SupportService()));
+
+  // Milestone 6 operational overview & server-side demo payment helper
+  app.use('/api/ops', createOpsRouter());
 
   // Centralized 404 & error handling
   app.use(notFoundHandler);

@@ -52,6 +52,15 @@ export function createOrdersRouter(service: OrdersService = new OrdersService())
     },
   );
 
+  router.get('/', authenticate, async (req, res, next) => {
+    try {
+      const orders = await service.listOrdersForActor(req.user!);
+      res.status(200).json({ orders });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get(
     '/:id',
     authenticate,

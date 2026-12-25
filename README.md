@@ -2,9 +2,9 @@
 
 Real-time food delivery dispatch and tracking backend built for the **India AI Open Round 2 Software Engineer (Backend)** challenge.
 
-## Current Status: Milestones 1–5 Complete
+## Current Status: Milestones 1–6 Complete
 
-Implemented in Milestones 1–5:
+Implemented in Milestones 1–6:
 - TypeScript + Express modular backend
 - Docker Compose configuration for PostgreSQL 16 and Redis 7
 - SQL database migrations covering `users`, `restaurants`, `riders`, `orders`, `assignments`, `offers`, `payments`, `order_events`, and `idempotency_records`
@@ -123,6 +123,14 @@ npm run dev
 - Executable TypeScript load simulator: `npm run simulate -- --riders=100 --orders=300 --duration=120`
 - Full stress test results documented in [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md)
 - Upgraded `zod` to `4.6.7`: **`npm audit --omit=dev` reports `0 vulnerabilities`**
+
+## Milestone 6 Additions
+
+- React + Vite + TypeScript Operations Dashboard (`frontend/`) with authenticated fetch-based SSE streaming (no JWTs in query params), Overview, Customer, Restaurant, and Rider views
+- Standalone BullMQ worker entrypoint (`src/worker.ts`, `ENABLE_EMBEDDED_WORKER=false` in production)
+- `GET /api/orders` (scoped list), `GET /api/ops/overview` (live DB metrics), `POST /api/ops/demo/pay` (server-side demo payment helper gated by `ENABLE_EVAL_ACTORS=true`)
+- Multi-stage non-root `Dockerfile`, `Dockerfile.frontend`, `nginx.conf` (unbuffered SSE), and `docker-compose.prod.yml`
+- Submission docs: [DEPLOYMENT.md](DEPLOYMENT.md), [SUBMISSION.md](SUBMISSION.md), [WALKTHROUGH.md](WALKTHROUGH.md)
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection

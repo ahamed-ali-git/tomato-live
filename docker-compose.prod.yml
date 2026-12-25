@@ -1,0 +1,134 @@
+# Production Docker Compose — Tomato Live
+# Keeps PostgreSQL & Redis PRIVATE (no public port bindings).
+# Runs API (ENABLE_EMBEDDED_WORKER=false) + dedicated BullMQ worker so there
+# are ZERO duplicate worker runtimes.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-tomato_live}
+      POSTGRES_USER: ${DB_USER:-tomato}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tomato} -d ${DB_NAME:-tomato_live}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    command: ["node", "dist/db/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${DB_USER:-tomato}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-tomato_live}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["node", "dist/server.js"]
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${DB_USER:-tomato}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-tomato_live}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required}
+      PAYMENT_WEBHOOK_TOLERANCE_SECONDS: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:-300}
+      ENABLE_EVAL_ACTORS: ${ENABLE_EVAL_ACTORS:-true}
+      ENABLE_EMBEDDED_WORKER: "false"
+      DISPATCH_RADIUS_KM: ${DISPATCH_RADIUS_KM:-5}
+      RIDER_OFFLINE_SECONDS: ${RIDER_OFFLINE_SECONDS:-60}
+      OFFER_TIMEOUT_SECONDS: ${OFFER_TIMEOUT_SECONDS:-30}
+      DISPATCH_WORKER_CONCURRENCY: ${DISPATCH_WORKER_CONCURRENCY:-5}
+      DISPATCH_RETRY_DELAY_MS: ${DISPATCH_RETRY_DELAY_MS:-5000}
+      AVERAGE_RIDER_SPEED_KMH: ${AVERAGE_RIDER_SPEED_KMH:-25}
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      ENABLE_ROUTE_BATCHING: ${ENABLE_ROUTE_BATCHING:-false}
+      ENABLE_SURGE_AWARE_DISPATCH: ${ENABLE_SURGE_AWARE_DISPATCH:-false}
+      ENABLE_RATE_LIMITING: ${ENABLE_RATE_LIMITING:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${DB_USER:-tomato}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-tomato_live}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required}
+      DISPATCH_RADIUS_KM: ${DISPATCH_RADIUS_KM:-5}
+      RIDER_OFFLINE_SECONDS: ${RIDER_OFFLINE_SECONDS:-60}
+      OFFER_TIMEOUT_SECONDS: ${OFFER_TIMEOUT_SECONDS:-30}
+      DISPATCH_WORKER_CONCURRENCY: ${DISPATCH_WORKER_CONCURRENCY:-5}
+      DISPATCH_RETRY_DELAY_MS: ${DISPATCH_RETRY_DELAY_MS:-5000}
+      ENABLE_ROUTE_BATCHING: ${ENABLE_ROUTE_BATCHING:-false}
+      ENABLE_SURGE_AWARE_DISPATCH: ${ENABLE_SURGE_AWARE_DISPATCH:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f dist/worker.js > /dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:

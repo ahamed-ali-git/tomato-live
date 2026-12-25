@@ -8,7 +8,7 @@ import { logger } from './utils/logger.js';
 
 const env = getEnv();
 const app = createApp();
-const dispatchRuntime = new DispatchRuntime();
+const dispatchRuntime = env.ENABLE_EMBEDDED_WORKER ? new DispatchRuntime() : null;
 
 const server = app.listen(env.PORT, () => {
   logger.info(
@@ -16,18 +16,23 @@ const server = app.listen(env.PORT, () => {
       port: env.PORT,
       env: env.NODE_ENV,
       evalActorsEnabled: env.ENABLE_EVAL_ACTORS,
+      embeddedWorkerEnabled: env.ENABLE_EMBEDDED_WORKER,
     },
     'Tomato Live server listening',
   );
-  void dispatchRuntime.start().catch((err) => {
-    logger.error({ err }, 'Failed to start BullMQ dispatch runtime');
-  });
+  if (dispatchRuntime) {
+    void dispatchRuntime.start().catch((err) => {
+      logger.error({ err }, 'Failed to start BullMQ dispatch runtime');
+    });
+  }
 });
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down gracefully');
   server.close(async () => {
-    await dispatchRuntime.stop();
+    if (dispatchRuntime) {
+      await dispatchRuntime.stop();
+    }
     await trackingBroker.close();
     await Promise.all([closePool(), closeRedis()]);
     process.exit(0);

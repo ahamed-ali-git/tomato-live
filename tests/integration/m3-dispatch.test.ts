@@ -440,28 +440,36 @@ describe('Milestone 3 real PostgreSQL, Redis GEO & BullMQ dispatch tests', () =>
     const orderA = await createReadyOrder('compA');
     const orderB = await createReadyOrder('compB');
 
-    // Force-insert valid pending offers for both orders to test simultaneous acceptance race
-    const offerA = (
-      await getPool().query<{ id: string }>(
-        `INSERT INTO offers (order_id, rider_id, status, expires_at, dispatch_attempt)
-         VALUES ($1, $2, 'pending', NOW() + INTERVAL '30 seconds', 1)
-         ON CONFLICT (order_id) WHERE status = 'pending'
-         DO UPDATE SET rider_id = EXCLUDED.rider_id
-         RETURNING id`,
-        [orderA, rider.riderId],
-      )
-    ).rows[0]!.id;
+    // Force-insert valid pending offers for both orders inside order-first transactions
+    // (respecting strict orders -> offers lock ordering against the background worker).
+    async function forcePendingOffer(targetOrderId: string, targetRiderId: string) {
+      const client = await getPool().connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT id FROM orders WHERE id = $1 FOR UPDATE', [targetOrderId]);
+        await client.query(
+          `UPDATE offers SET status = 'expired', responded_at = NOW()
+           WHERE order_id = $1 AND status = 'pending'`,
+          [targetOrderId],
+        );
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO offers (order_id, rider_id, status, expires_at, dispatch_attempt)
+           VALUES ($1, $2, 'pending', NOW() + INTERVAL '30 seconds', 1)
+           RETURNING id`,
+          [targetOrderId, targetRiderId],
+        );
+        await client.query('COMMIT');
+        return ins.rows[0]!.id;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
 
-    const offerB = (
-      await getPool().query<{ id: string }>(
-        `INSERT INTO offers (order_id, rider_id, status, expires_at, dispatch_attempt)
-         VALUES ($1, $2, 'pending', NOW() + INTERVAL '30 seconds', 1)
-         ON CONFLICT (order_id) WHERE status = 'pending'
-         DO UPDATE SET rider_id = EXCLUDED.rider_id
-         RETURNING id`,
-        [orderB, rider.riderId],
-      )
-    ).rows[0]!.id;
+    const offerA = await forcePendingOffer(orderA, rider.riderId);
+    const offerB = await forcePendingOffer(orderB, rider.riderId);
 
     const [resA, resB] = await Promise.all([
       request(app)

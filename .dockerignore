@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+frontend/node_modules
+frontend/dist
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+*.log
+load-test-results.json

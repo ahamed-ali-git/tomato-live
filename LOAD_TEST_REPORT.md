@@ -68,6 +68,14 @@
 | Capacity violations (`active_load > capacity`) | `0` | `0` | PASS |
 | Negative rider loads (`active_load < 0`) | `0` | `0` | PASS |
 
+## Good-to-Have Verification: 100 Riders / 200 Orders (`runId=5ac12930`)
+
+- **Command:** `npm run simulate -- --riders=100 --orders=200 --duration=40 --capacity=2`
+- **Cutoff (`41.31s`):** `200/200` created, `194` offered, `193` assigned, `186` delivered, `7` waiting, `0` failed requests.
+- **Final (after drain):** `200/200` offered, `200/200` assigned, `200/200` delivered, `0` waiting, `0` failed requests, `10` intentionally expired & reassigned, **`4.84 orders/sec`**, `3` SSE connections / `18` events.
+- **Latencies:** API p50 `137.2 ms`, p95 `312.77 ms`, p99 `422.15 ms` | `READY -> first offer` p50 `524.91 ms`, p95 `928.2 ms` | `READY -> assigned` p50 `592.01 ms`, p95 `5618.58 ms` (reflects intentional 5s expiry/reassignment tail).
+- **DB Invariants:** `queue_backlog = 0`, `double_assignments = 0`, `capacity_violations = 0`, `negative_rider_loads = 0`.
+
 ## Observations & Limitations
 
 - Single-node local Windows host running Docker Desktop, the compiled Express API, BullMQ worker, PostgreSQL 16, Redis 7, and the simulator process simultaneously.

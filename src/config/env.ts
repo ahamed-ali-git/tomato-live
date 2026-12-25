@@ -51,6 +51,10 @@ const envSchema = z.object({
   RATE_LIMIT_ORDERS_MAX: z.coerce.number().int().min(1).max(10_000).default(120),
   RATE_LIMIT_EVAL_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
   RATE_LIMIT_LOCATION_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
+  ENABLE_EMBEDDED_WORKER: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

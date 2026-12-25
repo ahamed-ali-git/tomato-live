@@ -201,6 +201,42 @@ export class OrdersService {
     }
   }
 
+  async listOrdersForActor(actor: AuthActor, limit: number = 50): Promise<OrderResponse[]> {
+    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const pool = getPool();
+
+    let res;
+    if (actor.role === 'admin') {
+      res = await pool.query<Record<string, unknown>>(
+        'SELECT * FROM orders ORDER BY created_at DESC LIMIT $1',
+        [safeLimit],
+      );
+    } else if (actor.role === 'customer') {
+      res = await pool.query<Record<string, unknown>>(
+        'SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT $2',
+        [actor.id, safeLimit],
+      );
+    } else if (actor.role === 'restaurant') {
+      res = await pool.query<Record<string, unknown>>(
+        `SELECT o.* FROM orders o
+         JOIN restaurants r ON r.id = o.restaurant_id
+         WHERE r.owner_user_id = $1
+         ORDER BY o.created_at DESC
+         LIMIT $2`,
+        [actor.id, safeLimit],
+      );
+    } else if (actor.role === 'rider' && actor.riderId) {
+      res = await pool.query<Record<string, unknown>>(
+        'SELECT * FROM orders WHERE assigned_rider_id = $1 ORDER BY created_at DESC LIMIT $2',
+        [actor.riderId, safeLimit],
+      );
+    } else {
+      return [];
+    }
+
+    return res.rows.map(mapOrderRow);
+  }
+
   async getOrderById(actor: AuthActor, orderId: string): Promise<OrderResponse> {
     const result = await getPool().query<Record<string, unknown>>(
       `SELECT o.*, r.owner_user_id AS restaurant_owner_user_id

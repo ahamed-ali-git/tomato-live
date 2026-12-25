@@ -91,3 +91,19 @@ tests/
    - `POST /api/payments/webhook` is mounted with `express.raw({ type: 'application/json' })` **before** global `express.json()` so HMAC-SHA256 is computed over the exact transmitted bytes (`<timestamp>.<raw_request_body>`).
    - Signatures are validated with `crypto.timingSafeEqual` and a configurable timestamp replay window (`PAYMENT_WEBHOOK_TOLERANCE_SECONDS`, default `300`).
    - Event deduplication uses a `UNIQUE` constraint on `payments.event_id`, amounts are compared in integer paise, and payment capture updates `orders.payment_status = 'captured'` and writes an `order_events` entry atomically.
+
+10. **Redis GEO Presence & Stale-Ping Protection (Milestone 3)**:
+    - Rider coordinates are indexed in Redis GEO (`riders:geo`) with timestamps in `rider:last_seen`.
+    - An atomic Lua script rejects out-of-order pings whose timestamp is older than the stored `last_seen_ms`.
+    - Nearest-rider queries use `GEOSEARCH ... FROMLONLAT ... BYRADIUS ... ASC WITHDIST` and filter out riders silent beyond `RIDER_OFFLINE_SECONDS` (default `60`).
+
+11. **BullMQ Dispatch & Outbox Recovery (Milestone 3)**:
+    - A polling outbox publisher claims `pending` rows with `FOR UPDATE SKIP LOCKED`, marks them `processing`, and publishes deterministic BullMQ jobs (`outbox-<id>`).
+    - Failed publishes reset back to `pending` with backoff; startup recovery re-queues stuck `processing` outbox rows and overdue `pending` offers.
+    - Delayed `expire-offer` jobs enforce `OFFER_TIMEOUT_SECONDS` (default `30`), always trusting PostgreSQL `expires_at <= NOW()`.
+
+12. **Deadlock-Free Lock Ordering & Database Invariants (Milestone 3)**:
+    - All assignment, acceptance, expiration, delivery, and cancellation transactions acquire row locks in strict ascending order: **`orders` -> `offers` -> `riders` -> `assignments`**.
+    - Migration `003_milestone3_schema.sql` enforces **at most one active pending offer per order** (`UNIQUE (order_id) WHERE status = 'pending'`).
+    - `assignments.order_id` is `UNIQUE`, and `riders` enforces `CHECK (active_load >= 0 AND active_load <= capacity)`.
+    - **Database vs. Redis responsibilities**: Redis accelerates geospatial discovery and async job scheduling (BullMQ); PostgreSQL is the sole source of truth for assignments, offers, order state, outbox durability, and rider capacity invariants.

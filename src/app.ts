@@ -18,6 +18,8 @@ import { createOrdersRouter } from './modules/orders/orders.routes.js';
 import { OrdersService } from './modules/orders/orders.service.js';
 import { createPaymentsRouter } from './modules/payments/payments.routes.js';
 import { PaymentsService } from './modules/payments/payments.service.js';
+import { createRidersRouter } from './modules/riders/riders.routes.js';
+import { RidersService } from './modules/riders/riders.service.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
@@ -26,6 +28,7 @@ export interface AppDependencies {
   healthDeps?: HealthDependencies;
   ordersService?: OrdersService;
   paymentsService?: PaymentsService;
+  ridersService?: RidersService;
 }
 
 export function createApp(deps: AppDependencies = {}) {
@@ -72,6 +75,9 @@ export function createApp(deps: AppDependencies = {}) {
 
   // Milestone 2 routes
   app.use('/api/orders', createOrdersRouter(deps.ordersService ?? new OrdersService()));
+
+  // Milestone 3 routes
+  app.use('/api/riders', createRidersRouter(deps.ridersService ?? new RidersService()));
 
   // Centralized 404 & error handling
   app.use(notFoundHandler);

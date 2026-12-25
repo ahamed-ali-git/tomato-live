@@ -32,6 +32,14 @@ export async function checkRedisHealth(): Promise<'up' | 'down'> {
   }
 }
 
+export function createBullRedisConnection(): Redis {
+  const env = getEnv();
+  return new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+  });
+}
+
 export async function closeRedis(): Promise<void> {
   if (redisClient) {
     try {

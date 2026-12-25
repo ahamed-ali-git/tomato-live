@@ -322,7 +322,7 @@ export class OrdersService {
       );
 
       // Transactional dispatch outbox: record a durable dispatch intent atomically
-      // when transitioning to READY. Actual BullMQ worker runs in Milestone 3.
+      // when transitioning to READY. Actual BullMQ worker handles dispatch.
       if (targetStatus === 'READY') {
         await client.query(
           `INSERT INTO dispatch_outbox (order_id, event_type, payload, status)
@@ -338,6 +338,50 @@ export class OrdersService {
             }),
           ],
         );
+      }
+
+      // Close pending offers, update assignment status, and release rider capacity
+      // EXACTLY ONCE inside the same transaction (strict lock order: orders -> offers -> riders -> assignments).
+      if (targetStatus === 'DELIVERED' || targetStatus === 'CANCELLED') {
+        await client.query(
+          `SELECT id FROM offers WHERE order_id = $1 AND status = 'pending' FOR UPDATE`,
+          [orderId],
+        );
+        await client.query(
+          `UPDATE offers
+           SET status = 'expired', responded_at = NOW()
+           WHERE order_id = $1 AND status = 'pending'`,
+          [orderId],
+        );
+
+        const assignedRiderId = row.assigned_rider_id as string | null;
+        if (assignedRiderId) {
+          await client.query('SELECT id FROM riders WHERE id = $1 FOR UPDATE', [assignedRiderId]);
+
+          const assignmentTarget = targetStatus === 'DELIVERED' ? 'completed' : 'cancelled';
+          const closedAssignment = await client.query<{ id: string }>(
+            `UPDATE assignments
+             SET status = $1::assignment_status,
+                 completed_at = NOW()
+             WHERE order_id = $2 AND status = 'active'
+             RETURNING id`,
+            [assignmentTarget, orderId],
+          );
+
+          if (closedAssignment.rows[0]) {
+            await client.query(
+              `UPDATE riders
+               SET active_load = GREATEST(active_load - 1, 0),
+                   status = CASE
+                     WHEN status = 'offline'::rider_status THEN 'offline'::rider_status
+                     ELSE 'available'::rider_status
+                   END,
+                   updated_at = NOW()
+               WHERE id = $1`,
+              [assignedRiderId],
+            );
+          }
+        }
       }
 
       await client.query('COMMIT');

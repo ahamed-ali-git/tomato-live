@@ -59,7 +59,7 @@ describe('Real PostgreSQL & Redis integration tests (Milestone 1)', () => {
       `SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`,
     );
     const indexes = new Set(indexesRes.rows.map((r) => r.indexname));
-    expect(indexes.has('idx_offers_unique_pending')).toBe(true);
+    expect(indexes.has('idx_offers_single_pending_per_order')).toBe(true);
     expect(indexes.has('idx_idempotency_expires')).toBe(true);
     expect(indexes.has('idx_order_events_order_created')).toBe(true);
   });

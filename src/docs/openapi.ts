@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Tomato Live API',
     version: '0.1.0',
     description:
-      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Currently implementing Milestones 1 & 2 (Auth, RBAC, Validation, Health, Docs, Eval Actors, Idempotent Orders, State Machine, Transactional Dispatch Outbox, and HMAC-SHA256 Payment Webhooks).',
+      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Currently implementing Milestones 1–3 (Auth, RBAC, Validation, Health, Docs, Eval Actors, Idempotent Orders, State Machine, Transactional Outbox, Signed Payment Webhooks, Redis GEO Location Tracking, BullMQ Dispatch, and Atomic Offer Acceptance).',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local development server' }],
   components: {
@@ -399,6 +399,124 @@ export const openApiSpec = {
           '401': { description: 'Missing, malformed, forged, or expired signature' },
           '404': { description: 'Order not found' },
           '409': { description: 'Duplicate event ID or order already paid' },
+        },
+      },
+    },
+    '/api/riders/{id}/location': {
+      post: {
+        summary: 'Update rider live location (Redis GEO)',
+        description:
+          'Owning rider only. Stores coordinates in Redis GEO (riders:geo) with atomic Lua stale-update protection via rider:last_seen. Riders silent for RIDER_OFFLINE_SECONDS (default 60s) are excluded from dispatch.',
+        tags: ['Riders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['lat', 'lng'],
+                properties: {
+                  lat: { type: 'number', example: 12.9716 },
+                  lng: { type: 'number', example: 77.5946 },
+                  timestamp: {
+                    type: 'number',
+                    description: 'Optional unix timestamp (seconds or ms) for stale-ping rejection',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Location processed (accepted or marked stale)' },
+          '400': { description: 'Invalid coordinates' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (not owning rider)' },
+          '404': { description: 'Rider not found' },
+        },
+      },
+    },
+    '/api/riders/{id}/offers': {
+      get: {
+        summary: 'Get active non-expired dispatch offers for the rider',
+        description: 'Owning rider only. Returns pending offers where expires_at > NOW().',
+        tags: ['Riders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Active offers',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    offers: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          offer_id: { type: 'string', format: 'uuid' },
+                          order_id: { type: 'string', format: 'uuid' },
+                          expires_at: { type: 'string', format: 'date-time' },
+                          status: { type: 'string', example: 'pending' },
+                          dispatch_attempt: { type: 'integer', example: 1 },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+        },
+      },
+    },
+    '/api/riders/{id}/offers/{offerId}/accept': {
+      post: {
+        summary: 'Atomically accept a pending dispatch offer',
+        description:
+          'Owning rider only. Uses strict lock ordering (orders -> offers -> riders -> assignments) inside a PostgreSQL transaction to guarantee zero double assignments and enforce active_load <= capacity. Repeated acceptance by the winning rider is idempotent.',
+        tags: ['Riders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            name: 'offerId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Offer accepted and order assigned (or idempotent replay)' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (not owning rider)' },
+          '404': { description: 'Offer or order not found' },
+          '409': { description: 'Offer expired, order not READY, already assigned, or rider full/offline' },
         },
       },
     },

@@ -2,6 +2,7 @@ import { getEnv } from '../../config/env.js';
 import { getPool } from '../../db/pool.js';
 import type { AuthActor } from '../../types/auth.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { isBatchCompatible } from '../dispatch/dispatch.scoring.js';
 import { normalizeTimestampMs, recordRiderLocationInRedis } from './riders.location.js';
 import {
   publishOrderLifecycleEvent,
@@ -137,13 +138,22 @@ export class RidersService {
     try {
       await client.query('BEGIN');
 
-      // 1. Lock order row
+      // 1. Lock order row (include restaurant & delivery coords for batch recheck)
       const orderRes = await client.query<{
         id: string;
         status: string;
         assigned_rider_id: string | null;
+        delivery_lat: number;
+        delivery_lng: number;
+        rest_lat: number;
+        rest_lng: number;
       }>(
-        'SELECT id, status, assigned_rider_id FROM orders WHERE id = $1 FOR UPDATE',
+        `SELECT o.id, o.status, o.assigned_rider_id, o.delivery_lat, o.delivery_lng,
+                r.lat AS rest_lat, r.lng AS rest_lng
+         FROM orders o
+         JOIN restaurants r ON r.id = o.restaurant_id
+         WHERE o.id = $1
+         FOR UPDATE OF o`,
         [offerRef.order_id],
       );
       const order = orderRes.rows[0];
@@ -151,7 +161,7 @@ export class RidersService {
         throw new NotFoundError('Order not found');
       }
 
-      // 2. Lock offer row
+      // 2. Lock offer row — check actual DB wall-clock time AFTER locks are acquired
       const offerRes = await client.query<{
         id: string;
         order_id: string;
@@ -159,7 +169,7 @@ export class RidersService {
         status: string;
         is_expired: boolean;
       }>(
-        `SELECT id, order_id, rider_id, status, (expires_at <= NOW()) AS is_expired
+        `SELECT id, order_id, rider_id, status, (expires_at <= clock_timestamp()) AS is_expired
          FROM offers
          WHERE id = $1
          FOR UPDATE`,
@@ -217,9 +227,25 @@ export class RidersService {
 
       if (offer.is_expired) {
         await client.query(
-          `UPDATE offers SET status = 'expired', responded_at = NOW() WHERE id = $1`,
+          `UPDATE offers SET status = 'expired', responded_at = clock_timestamp() WHERE id = $1`,
           [offerId],
         );
+        // Safely trigger redispatch via durable outbox if order is still READY & unassigned,
+        // ensuring late acceptance before the BullMQ expiry job never strands the order.
+        if (order.status === 'ready' && order.assigned_rider_id === null) {
+          await client.query(
+            `INSERT INTO dispatch_outbox (order_id, event_type, payload, status, available_at)
+             VALUES ($1, 'order.ready', $2::jsonb, 'pending', clock_timestamp())
+             ON CONFLICT (order_id, event_type) DO UPDATE
+               SET status = 'pending',
+                   available_at = clock_timestamp(),
+                   processed_at = NULL`,
+            [
+              order.id,
+              JSON.stringify({ order_id: order.id, reason: 'offer_expired_on_accept' }),
+            ],
+          );
+        }
         await client.query('COMMIT');
         throw new ConflictError('Offer has expired');
       }
@@ -238,6 +264,40 @@ export class RidersService {
 
       if (Number(rider.active_load) >= Number(rider.capacity)) {
         throw new ConflictError('Rider capacity is exhausted');
+      }
+
+      // Recheck route-batching compatibility atomically under lock when rider already carries orders
+      if (env.ENABLE_ROUTE_BATCHING && Number(rider.active_load) > 0) {
+        const activeOrdersRes = await client.query<{
+          rest_lat: number;
+          rest_lng: number;
+          delivery_lat: number;
+          delivery_lng: number;
+        }>(
+          `SELECT r.lat AS rest_lat, r.lng AS rest_lng, o.delivery_lat, o.delivery_lng
+           FROM orders o
+           JOIN restaurants r ON r.id = o.restaurant_id
+           WHERE o.assigned_rider_id = $1 AND o.status IN ('ready', 'picked_up')
+           LIMIT 1`,
+          [riderId],
+        );
+        const existingOrder = activeOrdersRes.rows[0];
+        if (existingOrder) {
+          const compat = isBatchCompatible(
+            {
+              pickup: { lat: Number(existingOrder.rest_lat), lng: Number(existingOrder.rest_lng) },
+              delivery: { lat: Number(existingOrder.delivery_lat), lng: Number(existingOrder.delivery_lng) },
+            },
+            {
+              pickup: { lat: Number(order.rest_lat), lng: Number(order.rest_lng) },
+              delivery: { lat: Number(order.delivery_lat), lng: Number(order.delivery_lng) },
+            },
+            env.BATCH_MAX_DETOUR_KM,
+          );
+          if (!compat.compatible) {
+            throw new ConflictError('Order is incompatible with rider active batch route');
+          }
+        }
       }
 
       // 4. Create assignment (enforced by UNIQUE(order_id))

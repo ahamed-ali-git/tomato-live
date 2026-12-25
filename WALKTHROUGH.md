@@ -84,8 +84,8 @@ Both lock `orders` then `offers` (`FOR UPDATE`) and trust PostgreSQL's `expires_
 **23. How is rider capacity released exactly once on delivery/cancellation?**
 Inside the transaction, `UPDATE assignments SET status = ... WHERE order_id = $1 AND status = 'active' RETURNING id` runs first. `riders.active_load` is decremented (`GREATEST(active_load - 1, 0)`) **only if** an active assignment row was actually closed.
 
-**24. How do you avoid duplicate BullMQ workers in production?**
-`docker-compose.prod.yml` sets `ENABLE_EMBEDDED_WORKER=false` on the `api` container and runs a single dedicated `worker` service (`node dist/worker.js`).
+**24. How is Tomato Live deployed at zero cost, and what are the trade-offs?**
+Publicly deployed on **Vercel Hobby** (`https://tomato-live-psi.vercel.app/`), **Render Free** Docker API + embedded BullMQ worker (`https://tomato-live-api-d2x8.onrender.com`), **Render Free Valkey 8.1.13** (`noeviction`), and **Neon Free PostgreSQL** (all backend services in Ohio). Deployment issues resolved: local Postgres `5433` refused -> Neon connection string; local Redis `6379` refused -> Render internal Valkey URL; strict `CORS_ALLOWED_ORIGINS` for Vercel origin. Trade-offs honestly disclosed: Render Free spins down when idle (pausing the embedded worker until woken), and free Valkey is non-persistent (Neon remains durable truth). For always-on self-hosting, `docker-compose.prod.yml` separates `api` (`ENABLE_EMBEDDED_WORKER=false`) and dedicated `worker`.
 
 ## Real-Time Tracking & ETA
 

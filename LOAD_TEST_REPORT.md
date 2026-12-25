@@ -6,7 +6,8 @@
 - **Command:** `npm run simulate -- --riders=100 --orders=300 --duration=120 --capacity=2 --out=load-test-results.json`
 - **Backend:** Compiled production build (`node dist/server.js`)
 - **Infrastructure:** Docker PostgreSQL 16 (`127.0.0.1:5433`) + Docker Redis 7 (`localhost:6379`) + BullMQ Worker
-- **Server Overrides for Load Run:** `LOG_LEVEL=warn`, `OFFER_TIMEOUT_SECONDS=5`, `OUTBOX_POLL_INTERVAL_MS=250`, `DISPATCH_WORKER_CONCURRENCY=10`
+- **Server Overrides for Load Run:** `LOG_LEVEL=warn`, **`OFFER_TIMEOUT_SECONDS=5` (explicitly shortened from the required `30s` production default solely for fast local simulation of expiry & reassignment)**, `OUTBOX_POLL_INTERVAL_MS=250`, `DISPATCH_WORKER_CONCURRENCY=10`
+- **Production 30-Second Timeout Verification:** Verified separately against local Docker PostgreSQL 16 + Redis 7 in `tests/integration/m6-audit-regressions.test.ts` (`OFFER_TIMEOUT_SECONDS=30` default creates offers expiring within `27–33s`).
 - **Actors Provisioned (via `POST /api/eval/actors`):**
   - `100` moving riders (`rider_capacity = 2`, location pings every `5s`)
   - `5` restaurants clustered around Bengaluru `(12.9716, 77.5946)`

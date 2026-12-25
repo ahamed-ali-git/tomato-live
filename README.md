@@ -2,6 +2,17 @@
 
 Real-time food delivery dispatch and tracking backend built for the **India AI Open Round 2 Software Engineer (Backend)** challenge.
 
+## Live Public Deployment (Zero-Cost Stack)
+
+- **GitHub:** https://github.com/ahamed-ali-git/tomato-live
+- **Frontend (Vercel Hobby):** https://tomato-live-psi.vercel.app/
+- **Backend API (Render Free + Valkey 8.1.13 + Neon Free Postgres, Ohio):** https://tomato-live-api-d2x8.onrender.com
+- Swagger UI: https://tomato-live-api-d2x8.onrender.com/docs/
+- **OpenAPI JSON:** https://tomato-live-api-d2x8.onrender.com/docs/openapi.json
+- **Readiness Check:** https://tomato-live-api-d2x8.onrender.com/health/ready
+
+> **Free-tier notice:** Render Free spins down when idle (cold starts typically 30–60s; embedded BullMQ worker pauses while sleeping), and Render Free Valkey is non-persistent. No paid resources or artificial keep-alive pings are used. See [DEPLOYMENT.md](DEPLOYMENT.md) for details.
+
 ## Current Status: Milestones 1–6 Complete
 
 Implemented in Milestones 1–6:
@@ -131,7 +142,7 @@ npm run dev
 - `GET /api/orders` (scoped list), `GET /api/ops/overview` (live DB metrics), `POST /api/ops/demo/pay` (server-side demo payment helper gated by `ENABLE_EVAL_ACTORS=true`)
 - Multi-stage non-root `Dockerfile`, `Dockerfile.frontend`, `nginx.conf` (unbuffered SSE), and `docker-compose.prod.yml`
 - Submission docs: [DEPLOYMENT.md](DEPLOYMENT.md), [SUBMISSION.md](SUBMISSION.md), [WALKTHROUGH.md](WALKTHROUGH.md)
-- Zero-cost deployment ready: [railway.json](railway.json) (3-service Railway Free + embedded BullMQ worker + `RUN_MIGRATIONS_ON_STARTUP`), [frontend/vercel.json](frontend/vercel.json) (Vercel Hobby + `VITE_API_BASE_URL`), and strict `CORS_ALLOWED_ORIGINS` (requests without `Origin` header remain allowed for evaluators)
+- Zero-cost production deployment live on **Vercel Hobby + Render Free (Express API + embedded BullMQ worker + Valkey 8.1.13 `noeviction`) + Neon Free PostgreSQL**; see [DEPLOYMENT.md](DEPLOYMENT.md) and [SUBMISSION.md](SUBMISSION.md)
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection

@@ -125,3 +125,15 @@ tests/
     - **Surge-aware dispatch (`ENABLE_SURGE_AWARE_DISPATCH`)**: When `ready_unassigned_orders / max(nearby_available_riders, 1) >= SURGE_DEMAND_SUPPLY_RATIO`, ranks eligible riders by `distanceKm + 1.5 * activeLoad` so idle riders are preferred over loaded riders during peak demand.
     - **Redis-backed rate limiting (`ENABLE_RATE_LIMITING`)**: Atomic Lua fixed-window counters (`INCR` + `EXPIRE`), returning `429 RATE_LIMITED` with `Retry-After`. Authenticated endpoints (`POST /api/orders`, `POST /api/support/ask`, `POST /api/riders/:id/location`) use **actor-based keys** (`actor:<userId>`) so 100 riders sharing a simulator IP never throttle each other.
     - **Structured log redaction**: Pino redacts `req.headers.authorization`, `req.headers["x-signature"]`, `password`, `passwordHash`, `token`, `apiKey`, `GEMINI_API_KEY`, `JWT_SECRET`, and `PAYMENT_WEBHOOK_SECRET`.
+
+16. **Public Zero-Cost Production Topology (Ohio)**:
+    - **Frontend:** Vercel Hobby static Vite SPA (`https://tomato-live-psi.vercel.app/`) calling Render directly via `VITE_API_BASE_URL` (no Vercel Functions proxy for SSE).
+    - **Backend:** Render Free Docker container (`https://tomato-live-api-d2x8.onrender.com`) running Express + **single embedded BullMQ worker** (`ENABLE_EMBEDDED_WORKER=true`) and automatic startup migrations (`RUN_MIGRATIONS_ON_STARTUP=true`).
+    - **Data Stores:** Neon Free PostgreSQL (durable source of truth) + Render Free Valkey 8.1.13 (`noeviction` policy, non-persistent; startup recovery sweeps overdue offers, orphaned `READY` unassigned orders via `findOrphanedReadyOrderIds()`, and pending `dispatch_outbox` rows from Neon).
+    - **Trade-offs:** Render Free sleeps when idle (cold starts pause the embedded worker until woken), and non-persistent Valkey drops ephemeral GEO/PubSub state on restart. Zero paid resources or artificial keep-alive pings are used.
+
+17. **Post-Deployment Audit Hardening**:
+    - Late offer acceptance checks `expires_at <= clock_timestamp()` after locking and atomically resets `dispatch_outbox` to `pending` so the order is always redispatched even before the delayed BullMQ expiry job runs.
+    - Surge dispatch sorts candidate rider UUIDs deterministically before acquiring `FOR UPDATE` locks to eliminate AB-BA deadlocks; `acceptOffer()` rechecks route-batching compatibility under lock.
+    - `SupportService.ask()` strictly requires at least one executed authorized tool call before returning `mode: "llm_tool_calling"`.
+    - `publishOfflineEventsForStaleRiders()` emits deduplicated `rider.offline` SSE events (`rider_online: false`, `eta_seconds: null`) when an assigned rider goes silent beyond `RIDER_OFFLINE_SECONDS`.

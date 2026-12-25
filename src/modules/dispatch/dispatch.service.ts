@@ -121,9 +121,15 @@ export class DispatchService {
         surgeActive = isSurgeActive(demandCount, candidates.length, env.SURGE_DEMAND_SUPPLY_RATIO);
       }
 
-      // Build scored candidate list (nearest-first when surge flag is disabled)
+      // Build scored candidate list.
+      // When surge scoring is enabled, sort rider IDs deterministically before acquiring
+      // FOR UPDATE row locks to eliminate AB-BA deadlocks across concurrent workers.
+      const candidatesForLock = env.ENABLE_SURGE_AWARE_DISPATCH
+        ? [...candidates].sort((a, b) => a.riderId.localeCompare(b.riderId))
+        : candidates;
+
       const scoredCandidates: Array<{ riderId: string; score: number }> = [];
-      for (const candidate of candidates) {
+      for (const candidate of candidatesForLock) {
         // 3. Lock rider row (always after orders & offers)
         const riderRes = await client.query<{
           id: string;
@@ -401,8 +407,37 @@ export class DispatchService {
     const res = await getPool().query<{ id: string }>(
       `SELECT id
        FROM offers
-       WHERE status = 'pending' AND expires_at <= NOW()
+       WHERE status = 'pending' AND expires_at <= clock_timestamp()
        ORDER BY expires_at ASC
+       LIMIT $1`,
+      [limit],
+    );
+    return res.rows.map((r) => r.id);
+  }
+
+  /**
+   * Bounded recovery for non-persistent Redis restarts: finds READY, unassigned
+   * orders with NO active non-expired pending offer and NO pending/processing outbox row.
+   */
+  async findOrphanedReadyOrderIds(limit: number = 25): Promise<string[]> {
+    const res = await getPool().query<{ id: string }>(
+      `SELECT o.id
+       FROM orders o
+       WHERE o.status = 'ready'
+         AND o.assigned_rider_id IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM offers ofr
+           WHERE ofr.order_id = o.id
+             AND ofr.status = 'pending'
+             AND ofr.expires_at > clock_timestamp()
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM dispatch_outbox ob
+           WHERE ob.order_id = o.id
+             AND ob.event_type = 'order.ready'
+             AND ob.status IN ('pending', 'processing')
+         )
+       ORDER BY o.updated_at ASC
        LIMIT $1`,
       [limit],
     );

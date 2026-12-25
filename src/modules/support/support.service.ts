@@ -124,6 +124,27 @@ export class SupportService {
         });
 
         if (reply.functionCalls.length === 0) {
+          // Never report llm_tool_calling when zero authorized tools were executed.
+          if (toolsUsed.length === 0) {
+            return {
+              order_id: orderId,
+              answer: buildDeterministicAnswer({
+                orderStatus: snapshot.status,
+                delayReason: classification.delay_reason,
+                etaSeconds: snapshot.eta_seconds,
+                riderOnline: snapshot.rider_online,
+                riderId: snapshot.rider_id,
+              }),
+              order_status: snapshot.status,
+              delay_reason: classification.delay_reason,
+              eta_seconds: snapshot.eta_seconds,
+              evidence: classification.evidence,
+              data_timestamp: dataTimestamp,
+              mode: 'deterministic_fallback',
+              tools_used: [],
+              fallback_reason: 'AI model did not invoke any authorized order tools',
+            };
+          }
           if (reply.text && reply.text.trim().length > 0) {
             return {
               order_id: orderId,

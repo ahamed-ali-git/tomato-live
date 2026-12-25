@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { getEnv } from '../../config/env.js';
 import { createBullRedisConnection } from '../../db/redis.js';
 import { logger } from '../../utils/logger.js';
+import { publishOfflineEventsForStaleRiders } from '../tracking/tracking.service.js';
 import { DispatchService } from './dispatch.service.js';
 
 export const DISPATCH_QUEUE_NAME = 'tomato-dispatch';
@@ -180,6 +181,17 @@ export class DispatchRuntime {
             jobId: `dispatch-recover-exp-${exp.orderId}-${offerId}`,
           });
         }
+      }
+
+      // Notify SSE tracking subscribers when an assigned rider goes offline (>60s silent)
+      await publishOfflineEventsForStaleRiders();
+
+      // Bounded recovery for non-persistent Redis restarts / lost queued dispatch jobs
+      const orphanedOrderIds = await this.service.findOrphanedReadyOrderIds(25);
+      for (const orderId of orphanedOrderIds) {
+        await this.enqueueDispatchOrder(orderId, 1, {
+          jobId: `recover-orphan-${orderId}`,
+        });
       }
 
       const batch = await this.service.claimPendingOutboxBatch(25);

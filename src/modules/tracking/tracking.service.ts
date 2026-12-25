@@ -185,3 +185,59 @@ export async function publishRiderLocationForActiveOrders(
     }
   }
 }
+
+const notifiedOfflineOrders = new Set<string>();
+
+/**
+ * Emits a rider.offline SSE event with unavailable ETA when an assigned rider
+ * has been silent beyond RIDER_OFFLINE_SECONDS. Deduplicates repeated alerts
+ * until the rider sends a fresh location update.
+ */
+export async function publishOfflineEventsForStaleRiders(): Promise<number> {
+  const env = getEnv();
+  const res = await getPool().query<OrderTrackingRow>(
+    `SELECT
+       o.id,
+       o.customer_id,
+       o.restaurant_id,
+       o.status,
+       o.payment_status,
+       o.assigned_rider_id,
+       o.delivery_lat,
+       o.delivery_lng,
+       r.lat AS rest_lat,
+       r.lng AS rest_lng,
+       ri.current_lat AS rider_lat,
+       ri.current_lng AS rider_lng,
+       ri.status AS rider_status,
+       ri.last_seen_at AS rider_last_seen_at,
+       FALSE AS rider_is_online,
+       o.created_at,
+       o.updated_at
+     FROM orders o
+     JOIN restaurants r ON r.id = o.restaurant_id
+     JOIN riders ri ON ri.id = o.assigned_rider_id
+     WHERE o.status IN ('ready', 'picked_up')
+       AND (ri.last_seen_at IS NULL OR ri.last_seen_at < NOW() - make_interval(secs => $1))`,
+    [env.RIDER_OFFLINE_SECONDS],
+  );
+
+  let emitted = 0;
+  const currentlyOffline = new Set<string>();
+  for (const row of res.rows) {
+    currentlyOffline.add(row.id);
+    if (!notifiedOfflineOrders.has(row.id)) {
+      notifiedOfflineOrders.add(row.id);
+      await publishTrackingEvent(buildTrackingEventFromRow(row, 'rider.offline'));
+      emitted += 1;
+    }
+  }
+
+  for (const id of [...notifiedOfflineOrders]) {
+    if (!currentlyOffline.has(id)) {
+      notifiedOfflineOrders.delete(id);
+    }
+  }
+
+  return emitted;
+}

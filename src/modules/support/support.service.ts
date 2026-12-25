@@ -142,7 +142,7 @@ export class SupportService {
 
         contents.push({
           role: 'model',
-          parts: reply.functionCalls.map((fc) => ({ functionCall: fc })),
+          parts: reply.rawParts ?? reply.functionCalls.map((fc) => ({ functionCall: fc })),
         });
 
         const responseParts = [];
@@ -163,7 +163,7 @@ export class SupportService {
         }
 
         contents.push({
-          role: 'function',
+          role: 'user',
           parts: responseParts,
         });
       }

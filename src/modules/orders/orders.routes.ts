@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getEnv } from '../../config/env.js';
 import { authenticate } from '../../middleware/auth.js';
+import { createRedisRateLimiter } from '../../middleware/rateLimit.js';
 import { requireRoles } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
@@ -21,11 +22,18 @@ import { OrdersService } from './orders.service.js';
 
 export function createOrdersRouter(service: OrdersService = new OrdersService()): Router {
   const router = Router();
+  const orderLimiter = createRedisRateLimiter({
+    scope: 'orders',
+    windowSeconds: 60,
+    getMax: () => getEnv().RATE_LIMIT_ORDERS_MAX,
+    keyStrategy: 'actor',
+  });
 
   router.post(
     '/',
     authenticate,
     requireRoles('customer'),
+    orderLimiter,
     validate({ body: createOrderSchema }),
     async (req, res, next) => {
       try {

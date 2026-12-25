@@ -1,11 +1,11 @@
-import type { RequestHandler } from 'express';
-import { ZodError, type ZodTypeAny } from 'zod';
+import type { Request, RequestHandler } from 'express';
+import { ZodError, type ZodType } from 'zod';
 import { ValidationError } from '../utils/errors.js';
 
 interface ValidationSchemas {
-  body?: ZodTypeAny;
-  params?: ZodTypeAny;
-  query?: ZodTypeAny;
+  body?: ZodType;
+  params?: ZodType;
+  query?: ZodType;
 }
 
 function formatZodIssues(err: ZodError): Array<{ field: string; message: string }> {
@@ -22,10 +22,10 @@ export function validate(schemas: ValidationSchemas): RequestHandler {
         req.body = schemas.body.parse(req.body);
       }
       if (schemas.params) {
-        req.params = schemas.params.parse(req.params);
+        req.params = schemas.params.parse(req.params) as Request['params'];
       }
       if (schemas.query) {
-        req.query = schemas.query.parse(req.query);
+        req.query = schemas.query.parse(req.query) as Request['query'];
       }
       next();
     } catch (err) {

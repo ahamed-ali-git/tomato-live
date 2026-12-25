@@ -2,9 +2,9 @@
 
 Real-time food delivery dispatch and tracking backend built for the **India AI Open Round 2 Software Engineer (Backend)** challenge.
 
-## Current Status: Milestones 1–4 Complete
+## Current Status: Milestones 1–5 Complete
 
-Implemented in Milestones 1–4:
+Implemented in Milestones 1–5:
 - TypeScript + Express modular backend
 - Docker Compose configuration for PostgreSQL 16 and Redis 7
 - SQL database migrations covering `users`, `restaurants`, `riders`, `orders`, `assignments`, `offers`, `payments`, `order_events`, and `idempotency_records`
@@ -113,6 +113,16 @@ npm run dev
 
 - `GET /api/orders/:id/track` — Real-time Server-Sent Events (SSE) tracking stream (customer Bearer JWT only, immediate snapshot, Redis Pub/Sub fanout, heartbeats)
 - `POST /api/support/ask` — Grounded AI customer support with read-only, ownership-enforced tool calling and clearly labeled deterministic fallback
+
+## Milestone 5 Additions
+
+- `GET /health/ready` — Readiness probe checking PostgreSQL and Redis
+- Redis-backed rate limiting (`429` + `Retry-After`) with actor-based keys on authenticated routes so 100 riders sharing an IP never block each other
+- Optional route-aware order batching (`ENABLE_ROUTE_BATCHING`, `BATCH_MAX_DETOUR_KM`)
+- Optional surge-aware dispatch scoring (`ENABLE_SURGE_AWARE_DISPATCH`, `SURGE_DEMAND_SUPPLY_RATIO`)
+- Executable TypeScript load simulator: `npm run simulate -- --riders=100 --orders=300 --duration=120`
+- Full stress test results documented in [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md)
+- Upgraded `zod` to `4.6.7`: **`npm audit --omit=dev` reports `0 vulnerabilities`**
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection

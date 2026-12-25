@@ -98,6 +98,16 @@ export const openApiSpec = {
         },
       },
     },
+    '/health/ready': {
+      get: {
+        summary: 'Readiness check (PostgreSQL & Redis)',
+        tags: ['System'],
+        responses: {
+          '200': { description: 'Service ready to accept traffic' },
+          '503': { description: 'One or more dependencies unavailable' },
+        },
+      },
+    },
     '/api/auth/register': {
       post: {
         summary: 'Register a new user (customer, restaurant, rider)',

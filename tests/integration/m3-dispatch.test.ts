@@ -289,7 +289,9 @@ describe('Milestone 3 real PostgreSQL, Redis GEO & BullMQ dispatch tests', () =>
         .get(`/api/riders/${nearRider.riderId}/offers`)
         .set('Authorization', `Bearer ${nearRider.token}`);
       if (res.status === 200 && res.body.offers.length > 0) {
-        return res.body.offers[0] as { offer_id: string; order_id: string };
+        return (
+          res.body.offers.find((o: { order_id: string }) => o.order_id === orderId) ?? null
+        ) as { offer_id: string; order_id: string } | null;
       }
       return null;
     });

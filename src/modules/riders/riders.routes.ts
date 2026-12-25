@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import { getEnv } from '../../config/env.js';
 import { authenticate } from '../../middleware/auth.js';
+import { createRedisRateLimiter } from '../../middleware/rateLimit.js';
 import { requireRoles } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
 import {
@@ -11,11 +13,18 @@ import { RidersService } from './riders.service.js';
 
 export function createRidersRouter(service: RidersService = new RidersService()): Router {
   const router = Router();
+  const locationLimiter = createRedisRateLimiter({
+    scope: 'rider_location',
+    windowSeconds: 60,
+    getMax: () => getEnv().RATE_LIMIT_LOCATION_MAX,
+    keyStrategy: 'actor',
+  });
 
   router.post(
     '/:id/location',
     authenticate,
     requireRoles('rider'),
+    locationLimiter,
     validate({ params: riderIdParamSchema, body: updateLocationSchema }),
     async (req, res, next) => {
       try {

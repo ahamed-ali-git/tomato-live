@@ -1,6 +1,7 @@
 import { getEnv } from '../../config/env.js';
 import { getPool } from '../../db/pool.js';
 import { findNearbyFreshRiders } from '../riders/riders.location.js';
+import { isBatchCompatible, isSurgeActive, scoreRiderCandidate } from './dispatch.scoring.js';
 
 export type DispatchOutcome =
   | { action: 'offered'; offerId: string; riderId: string; orderId: string; expiresAt: string; dispatchAttempt: number }
@@ -42,8 +43,11 @@ export class DispatchService {
         assigned_rider_id: string | null;
         rest_lat: number;
         rest_lng: number;
+        delivery_lat: number;
+        delivery_lng: number;
       }>(
-        `SELECT o.id, o.status, o.assigned_rider_id, r.lat AS rest_lat, r.lng AS rest_lng
+        `SELECT o.id, o.status, o.assigned_rider_id, o.delivery_lat, o.delivery_lng,
+                r.lat AS rest_lat, r.lng AS rest_lng
          FROM orders o
          JOIN restaurants r ON r.id = o.restaurant_id
          WHERE o.id = $1
@@ -104,12 +108,22 @@ export class DispatchService {
         offlineSeconds,
       );
 
-      const candidateIds = nearby
-        .map((n) => n.riderId)
-        .filter((id) => !excluded.has(id));
+      const candidates = nearby.filter((n) => !excluded.has(n.riderId));
 
-      let selectedRiderId: string | null = null;
-      for (const candidateId of candidateIds) {
+      let surgeActive = false;
+      if (env.ENABLE_SURGE_AWARE_DISPATCH && candidates.length > 0) {
+        const demandRes = await client.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt
+           FROM orders
+           WHERE status = 'ready' AND assigned_rider_id IS NULL`,
+        );
+        const demandCount = Number(demandRes.rows[0]?.cnt ?? 0);
+        surgeActive = isSurgeActive(demandCount, candidates.length, env.SURGE_DEMAND_SUPPLY_RATIO);
+      }
+
+      // Build scored candidate list (nearest-first when surge flag is disabled)
+      const scoredCandidates: Array<{ riderId: string; score: number }> = [];
+      for (const candidate of candidates) {
         // 3. Lock rider row (always after orders & offers)
         const riderRes = await client.query<{
           id: string;
@@ -123,16 +137,61 @@ export class DispatchService {
            FROM riders
            WHERE id = $1
            FOR UPDATE`,
-          [candidateId, offlineSeconds],
+          [candidate.riderId, offlineSeconds],
         );
         const rider = riderRes.rows[0];
         if (!rider) continue;
         if (rider.status === 'offline' || !rider.is_fresh) continue;
-        if (Number(rider.active_load) >= Number(rider.capacity)) continue;
+        const activeLoad = Number(rider.active_load);
+        if (activeLoad >= Number(rider.capacity)) continue;
 
-        selectedRiderId = rider.id;
-        break;
+        // Route-aware order batching check when rider already carries active order(s)
+        if (env.ENABLE_ROUTE_BATCHING && activeLoad > 0) {
+          const activeOrdersRes = await client.query<{
+            rest_lat: number;
+            rest_lng: number;
+            delivery_lat: number;
+            delivery_lng: number;
+          }>(
+            `SELECT r.lat AS rest_lat, r.lng AS rest_lng, o.delivery_lat, o.delivery_lng
+             FROM orders o
+             JOIN restaurants r ON r.id = o.restaurant_id
+             WHERE o.assigned_rider_id = $1 AND o.status IN ('ready', 'picked_up')
+             LIMIT 1`,
+            [candidate.riderId],
+          );
+          const existingOrder = activeOrdersRes.rows[0];
+          if (existingOrder) {
+            const compat = isBatchCompatible(
+              {
+                pickup: { lat: Number(existingOrder.rest_lat), lng: Number(existingOrder.rest_lng) },
+                delivery: { lat: Number(existingOrder.delivery_lat), lng: Number(existingOrder.delivery_lng) },
+              },
+              {
+                pickup: { lat: Number(order.rest_lat), lng: Number(order.rest_lng) },
+                delivery: { lat: Number(order.delivery_lat), lng: Number(order.delivery_lng) },
+              },
+              env.BATCH_MAX_DETOUR_KM,
+            );
+            if (!compat.compatible) continue;
+          }
+        }
+
+        const score = scoreRiderCandidate({
+          distanceKm: candidate.distanceKm,
+          activeLoad,
+          surgeActive,
+        });
+        scoredCandidates.push({ riderId: rider.id, score });
+
+        // Fast-path when surge scoring is disabled: candidates are already distance-sorted
+        if (!env.ENABLE_SURGE_AWARE_DISPATCH) {
+          break;
+        }
       }
+
+      scoredCandidates.sort((a, b) => a.score - b.score);
+      const selectedRiderId = scoredCandidates[0]?.riderId ?? null;
 
       if (!selectedRiderId) {
         await client.query('COMMIT');

@@ -8,6 +8,7 @@ export interface LlmFunctionCall {
 
 export interface LlmMessagePart {
   text?: string;
+  thoughtSignature?: string;
   functionCall?: LlmFunctionCall;
   functionResponse?: {
     name: string;
@@ -16,7 +17,7 @@ export interface LlmMessagePart {
 }
 
 export interface LlmContent {
-  role: 'user' | 'model' | 'function';
+  role: 'user' | 'model';
   parts: LlmMessagePart[];
 }
 
@@ -28,6 +29,7 @@ export interface LlmClient {
   }): Promise<{
     text?: string;
     functionCalls: LlmFunctionCall[];
+    rawParts?: LlmMessagePart[];
   }>;
 }
 
@@ -36,7 +38,7 @@ export class GeminiLlmClient implements LlmClient {
     systemPrompt: string;
     contents: LlmContent[];
     timeoutMs: number;
-  }): Promise<{ text?: string; functionCalls: LlmFunctionCall[] }> {
+  }): Promise<{ text?: string; functionCalls: LlmFunctionCall[]; rawParts?: LlmMessagePart[] }> {
     const env = getEnv();
     if (!env.GEMINI_API_KEY) {
       throw new Error('GEMINI_API_KEY is not configured');
@@ -96,6 +98,7 @@ export class GeminiLlmClient implements LlmClient {
       return {
         ...(texts.length > 0 ? { text: texts.join('\n') } : {}),
         functionCalls,
+        rawParts: parts,
       };
     } finally {
       clearTimeout(timer);

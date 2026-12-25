@@ -28,9 +28,29 @@ const envSchema = z.object({
   SSE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
   AI_PROVIDER: z.enum(['gemini', 'none']).default('gemini'),
   GEMINI_API_KEY: z.string().optional().default(''),
-  GEMINI_MODEL: z.string().min(1).default('gemini-2.0-flash'),
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(15_000),
   AI_MAX_TOOL_ITERATIONS: z.coerce.number().int().min(1).max(10).default(4),
+  // Bonus feature flags (Milestone 5)
+  ENABLE_ROUTE_BATCHING: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  BATCH_MAX_DETOUR_KM: z.coerce.number().positive().max(20).default(2.0),
+  ENABLE_SURGE_AWARE_DISPATCH: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  SURGE_DEMAND_SUPPLY_RATIO: z.coerce.number().positive().max(50).default(1.5),
+  ENABLE_RATE_LIMITING: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(10_000).default(120),
+  RATE_LIMIT_SUPPORT_MAX: z.coerce.number().int().min(1).max(10_000).default(30),
+  RATE_LIMIT_ORDERS_MAX: z.coerce.number().int().min(1).max(10_000).default(120),
+  RATE_LIMIT_EVAL_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
+  RATE_LIMIT_LOCATION_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

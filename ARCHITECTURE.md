@@ -119,3 +119,9 @@ tests/
     - Every tool validates arguments with Zod, pins queries to the authorized `order_id`, and rejects cross-customer access before returning data.
     - Customer questions are wrapped as untrusted input with a strict grounding system prompt, bounded iterations (`AI_MAX_TOOL_ITERATIONS`), and `AbortController` timeout (`AI_REQUEST_TIMEOUT_MS`).
     - When `GEMINI_API_KEY` is missing or the provider errors/times out, the API returns a clearly labeled `mode: "deterministic_fallback"` response computed solely from live PostgreSQL/Redis data.
+
+15. **Bonus Dispatch Strategies & Rate Limiting (Milestone 5)**:
+    - **Route-aware batching (`ENABLE_ROUTE_BATCHING`)**: When a rider already carries an active order (`0 < active_load < capacity`), checks Haversine pickup gap and delivery gap against `BATCH_MAX_DETOUR_KM` (default `2.0 km`). Incompatible orders skip that rider.
+    - **Surge-aware dispatch (`ENABLE_SURGE_AWARE_DISPATCH`)**: When `ready_unassigned_orders / max(nearby_available_riders, 1) >= SURGE_DEMAND_SUPPLY_RATIO`, ranks eligible riders by `distanceKm + 1.5 * activeLoad` so idle riders are preferred over loaded riders during peak demand.
+    - **Redis-backed rate limiting (`ENABLE_RATE_LIMITING`)**: Atomic Lua fixed-window counters (`INCR` + `EXPIRE`), returning `429 RATE_LIMITED` with `Retry-After`. Authenticated endpoints (`POST /api/orders`, `POST /api/support/ask`, `POST /api/riders/:id/location`) use **actor-based keys** (`actor:<userId>`) so 100 riders sharing a simulator IP never throttle each other.
+    - **Structured log redaction**: Pino redacts `req.headers.authorization`, `req.headers["x-signature"]`, `password`, `passwordHash`, `token`, `apiKey`, `GEMINI_API_KEY`, `JWT_SECRET`, and `PAYMENT_WEBHOOK_SECRET`.

@@ -120,7 +120,9 @@ describe('Milestone 4 real PostgreSQL & Redis integration tests (SSE Tracking & 
         throw new Error('Request aborted due to timeout');
       }
 
-      const hasToolResponses = input.contents.some((c) => c.role === 'function');
+      const hasToolResponses = input.contents.some((c) =>
+        c.parts.some((p) => Boolean(p.functionResponse)),
+      );
       if (!hasToolResponses) {
         if (mockLlmMode === 'prompt_injection') {
           return {
@@ -141,7 +143,8 @@ describe('Milestone 4 real PostgreSQL & Redis integration tests (SSE Tracking & 
         };
       }
 
-      const fnParts = input.contents.find((c) => c.role === 'function')?.parts ?? [];
+      const fnParts =
+        input.contents.find((c) => c.parts.some((p) => Boolean(p.functionResponse)))?.parts ?? [];
       const statusResp = fnParts.find((p) => p.functionResponse?.name === 'get_order_status')
         ?.functionResponse?.response;
       const delayResp = fnParts.find((p) => p.functionResponse?.name === 'get_delay_reason')

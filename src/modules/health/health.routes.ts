@@ -22,13 +22,23 @@ export function createHealthRouter(deps: HealthDependencies = defaultDeps): Rout
     res.status(allUp ? 200 : 503).json({
       status: allUp ? 'ok' : 'degraded',
       service: 'tomato-live',
-      milestone: 'M1',
+      milestone: 'M5',
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
       dependencies: {
         database,
         redis,
       },
+    });
+  });
+
+  router.get('/ready', async (_req, res) => {
+    const [database, redis] = await Promise.all([deps.checkDb(), deps.checkRedis()]);
+    const ready = database === 'up' && redis === 'up';
+    res.status(ready ? 200 : 503).json({
+      ready,
+      dependencies: { database, redis },
+      timestamp: new Date().toISOString(),
     });
   });
 

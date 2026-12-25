@@ -1,0 +1,51 @@
+{
+  "run_id": "118a9102",
+  "config": {
+    "riders": 100,
+    "orders": 300,
+    "duration_seconds": 120,
+    "restaurants": 5,
+    "customers": 50,
+    "rider_capacity": 2,
+    "seed": 42,
+    "expire_ratio": 0.05
+  },
+  "cutoff_snapshot": {
+    "elapsed_seconds": 121.92,
+    "orders_submitted": 300,
+    "orders_created": 300,
+    "orders_with_offers": 299,
+    "orders_assigned": 299,
+    "orders_delivered": 294,
+    "orders_waiting": 1,
+    "failed_requests": 0
+  },
+  "final_snapshot": {
+    "orders_submitted": 300,
+    "orders_created": 300,
+    "orders_with_offers": 300,
+    "orders_assigned": 300,
+    "orders_delivered": 300,
+    "orders_waiting": 0,
+    "failed_requests": 0,
+    "expired_offers_intentional": 15,
+    "orders_per_second": 2.46,
+    "sse_connections_opened": 3,
+    "sse_events_received": 18
+  },
+  "latency_ms": {
+    "api_p50": 140.81,
+    "api_p95": 492.3,
+    "api_p99": 799.52,
+    "ready_to_offer_p50": 573.96,
+    "ready_to_offer_p95": 1276.91,
+    "ready_to_assign_p50": 657.74,
+    "ready_to_assign_p95": 1907.5
+  },
+  "db_invariants": {
+    "queue_backlog": 0,
+    "double_assignments": 0,
+    "capacity_violations": 0,
+    "negative_rider_loads": 0
+  }
+}

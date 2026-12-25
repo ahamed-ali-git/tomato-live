@@ -85,24 +85,37 @@ export function App() {
       sseAbortRef.current = controller;
       setEvents([]);
 
-      void streamOrderTracking(
-        orderId,
-        token,
-        controller.signal,
-        (ev) => {
-          setEvents((prev) => [ev, ...prev].slice(0, 30));
-          setActiveOrder((curr) =>
-            curr && curr.id === ev.order_id
-              ? { ...curr, status: ev.status, assigned_rider_id: ev.rider_id }
-              : curr,
-          );
-        },
-        setSseStatus,
-      ).catch((err) => {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : 'SSE connection error');
+      let attempt = 0;
+      const runStream = async () => {
+        while (!controller.signal.aborted) {
+          try {
+            await streamOrderTracking(
+              orderId,
+              token,
+              controller.signal,
+              (ev) => {
+                attempt = 0;
+                setEvents((prev) => [ev, ...prev].slice(0, 30));
+                setActiveOrder((curr) =>
+                  curr && curr.id === ev.order_id
+                    ? { ...curr, status: ev.status, assigned_rider_id: ev.rider_id }
+                    : curr,
+                );
+              },
+              setSseStatus,
+            );
+          } catch (err) {
+            if (controller.signal.aborted) return;
+            setError(err instanceof Error ? err.message : 'SSE connection error; retrying...');
+          }
+          if (controller.signal.aborted) return;
+          attempt += 1;
+          const backoffMs = Math.min(15_000, 1000 * Math.pow(2, Math.min(attempt, 4)));
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
         }
-      });
+      };
+
+      void runStream();
     },
     [],
   );

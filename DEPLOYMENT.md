@@ -1,6 +1,65 @@
 # Deployment Guide — Tomato Live
 
-## Recommended Continuous Hosting (Active Through January 31, 2027)
+## Zero-Cost Public Deployment (Railway Free + Vercel Hobby)
+
+### Architecture (Exactly 3 Railway Services + 1 Vercel Static Site)
+
+- **Vercel Hobby (`$0/mo`, non-commercial):** Hosts the React + Vite static SPA (`frontend/`). Connects directly to Railway via `VITE_API_BASE_URL` (no Vercel Functions proxy for SSE).
+- **Railway Free (`$0/mo`, max 3 services in 1 project):**
+  1. `postgres` — PostgreSQL 16 (private networking, persistent volume)
+  2. `redis` — Redis 7 (private networking, persistent volume)
+  3. `api` — Root `Dockerfile`, `startCommand: node dist/server.js`, **`ENABLE_EMBEDDED_WORKER=true`** (single embedded BullMQ worker runtime — no separate worker or Nginx service!)
+
+### Required Railway `api` Environment Variables
+
+```env
+NODE_ENV=production
+PORT=3000
+DATABASE_URL=${{postgres.DATABASE_URL}}
+REDIS_URL=${{redis.REDIS_URL}}
+DB_POOL_MAX=10
+JWT_SECRET=<generate-64-char-random-hex>
+JWT_EXPIRES_IN=24h
+PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+PAYMENT_WEBHOOK_TOLERANCE_SECONDS=300
+ENABLE_EMBEDDED_WORKER=true
+RUN_MIGRATIONS_ON_STARTUP=true
+ENABLE_EVAL_ACTORS=true
+ENABLE_RATE_LIMITING=true
+ENABLE_ROUTE_BATCHING=true
+ENABLE_SURGE_AWARE_DISPATCH=true
+DISPATCH_WORKER_CONCURRENCY=3
+OUTBOX_POLL_INTERVAL_MS=1500
+DISPATCH_RETRY_DELAY_MS=5000
+OFFER_TIMEOUT_SECONDS=30
+RIDER_OFFLINE_SECONDS=60
+AVERAGE_RIDER_SPEED_KMH=25
+AI_PROVIDER=gemini
+GEMINI_API_KEY=<your-gemini-api-key>
+GEMINI_MODEL=gemini-2.5-flash
+CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app
+LOG_LEVEL=info
+```
+
+### Vercel Hobby Frontend Configuration
+
+- **Framework:** Vite
+- **Root Directory:** `frontend`
+- **Install Command:** `npm ci`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Environment Variable:** `VITE_API_BASE_URL=https://<your-railway-domain>.up.railway.app`
+- Never set `JWT_SECRET`, `GEMINI_API_KEY`, or `PAYMENT_WEBHOOK_SECRET` in Vercel.
+
+### Verified Free-Tier Limits & Availability Risk (Through January 31, 2027)
+
+- **Railway 30-day Trial:** `$5` one-time credits, expires after 30 days (**starting Dec 25, 2026 -> expires ~Jan 24, 2027**, 7 days *before* Jan 31, 2027!).
+- **Railway Permanent Free Plan:** `$5/month` recurring credits, max 3 services / 1 project, 1 vCPU / 0.5 GB RAM per service, 0.5 GB volume. **Services sleep when idle (~5–10 min)** and wake automatically on incoming requests (databases retain data).
+- **Vercel Hobby:** Non-commercial only, `100 GB` bandwidth/month, `1M` CDN requests/month, static SPA never sleeps.
+
+---
+
+## Alternative: Recommended Continuous Hosting (Active Through January 31, 2027)
 
 Because Tomato Live requires **PostgreSQL 16**, **Redis 7**, an **Express API** (with unbuffered SSE streaming), and a **continuously running BullMQ dispatch worker** (must **not** sleep or scale to zero during inactivity), deploy using a persistent container host or VPS:
 

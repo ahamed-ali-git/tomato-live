@@ -85,7 +85,7 @@ export interface SupportAnswer {
   fallback_reason?: string;
 }
 
-const API_BASE = '';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 export async function apiRequest<T>(
   path: string,

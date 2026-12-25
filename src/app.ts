@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
+import { getEnv } from './config/env.js';
 import { openApiSpec } from './docs/openapi.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
@@ -40,7 +41,33 @@ export function createApp(deps: AppDependencies = {}) {
 
   app.disable('x-powered-by');
   app.use(helmet());
-  app.use(cors());
+
+  const allowedOrigins = getEnv()
+    .CORS_ALLOWED_ORIGINS.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => o.length > 0);
+
+  app.use(
+    cors({
+      origin(origin, callback) {
+        // Direct evaluator / server-to-server requests without an Origin header are always allowed.
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Signature', 'X-Request-Id'],
+      exposedHeaders: ['X-Request-Id', 'X-Idempotent-Replay', 'Retry-After'],
+      credentials: false,
+    }),
+  );
 
   app.use((req, res, next) => {
     const incomingId = req.headers['x-request-id'];

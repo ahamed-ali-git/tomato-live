@@ -131,6 +131,7 @@ npm run dev
 - `GET /api/orders` (scoped list), `GET /api/ops/overview` (live DB metrics), `POST /api/ops/demo/pay` (server-side demo payment helper gated by `ENABLE_EVAL_ACTORS=true`)
 - Multi-stage non-root `Dockerfile`, `Dockerfile.frontend`, `nginx.conf` (unbuffered SSE), and `docker-compose.prod.yml`
 - Submission docs: [DEPLOYMENT.md](DEPLOYMENT.md), [SUBMISSION.md](SUBMISSION.md), [WALKTHROUGH.md](WALKTHROUGH.md)
+- Zero-cost deployment ready: [railway.json](railway.json) (3-service Railway Free + embedded BullMQ worker + `RUN_MIGRATIONS_ON_STARTUP`), [frontend/vercel.json](frontend/vercel.json) (Vercel Hobby + `VITE_API_BASE_URL`), and strict `CORS_ALLOWED_ORIGINS` (requests without `Origin` header remain allowed for evaluators)
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection

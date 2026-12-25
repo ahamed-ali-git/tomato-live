@@ -2,9 +2,9 @@
 
 Real-time food delivery dispatch and tracking backend built for the **India AI Open Round 2 Software Engineer (Backend)** challenge.
 
-## Current Status: Milestone 3 Complete
+## Current Status: Milestones 1–4 Complete
 
-Implemented in Milestones 1–3:
+Implemented in Milestones 1–4:
 - TypeScript + Express modular backend
 - Docker Compose configuration for PostgreSQL 16 and Redis 7
 - SQL database migrations covering `users`, `restaurants`, `riders`, `orders`, `assignments`, `offers`, `payments`, `order_events`, and `idempotency_records`
@@ -109,9 +109,10 @@ npm run dev
 - `GET /api/riders/:id/offers` — List active, non-expired pending offers (`{ offers: [{ offer_id, order_id, ... }] }`)
 - `POST /api/riders/:id/offers/:offerId/accept` — Atomically accept a pending offer (row-level locking, capacity enforcement, idempotent replay)
 
-## Upcoming Milestones (Not Yet Started)
+## API Endpoints (Milestone 4)
 
-- **M4**: Real-time SSE tracking & ETA
+- `GET /api/orders/:id/track` — Real-time Server-Sent Events (SSE) tracking stream (customer Bearer JWT only, immediate snapshot, Redis Pub/Sub fanout, heartbeats)
+- `POST /api/support/ask` — Grounded AI customer support with read-only, ownership-enforced tool calling and clearly labeled deterministic fallback
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection

@@ -3,6 +3,10 @@ import { getPool } from '../../db/pool.js';
 import type { AuthActor } from '../../types/auth.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { normalizeTimestampMs, recordRiderLocationInRedis } from './riders.location.js';
+import {
+  publishOrderLifecycleEvent,
+  publishRiderLocationForActiveOrders,
+} from '../tracking/tracking.service.js';
 import type { UpdateLocationInput } from './riders.schemas.js';
 
 export interface AcceptOfferResult {
@@ -60,6 +64,8 @@ export class RidersService {
          AND (last_seen_at IS NULL OR last_seen_at <= to_timestamp($4 / 1000.0))`,
       [riderId, input.lat, input.lng, timestampMs],
     );
+
+    void publishRiderLocationForActiveOrders(riderId, input.lat, input.lng, timestampMs);
 
     return {
       rider_id: riderId,
@@ -292,6 +298,8 @@ export class RidersService {
       );
 
       await client.query('COMMIT');
+
+      void publishOrderLifecycleEvent(order.id, 'order.rider_assigned');
 
       return {
         offer_id: offer.id,

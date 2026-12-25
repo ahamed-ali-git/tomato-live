@@ -107,3 +107,15 @@ tests/
     - Migration `003_milestone3_schema.sql` enforces **at most one active pending offer per order** (`UNIQUE (order_id) WHERE status = 'pending'`).
     - `assignments.order_id` is `UNIQUE`, and `riders` enforces `CHECK (active_load >= 0 AND active_load <= capacity)`.
     - **Database vs. Redis responsibilities**: Redis accelerates geospatial discovery and async job scheduling (BullMQ); PostgreSQL is the sole source of truth for assignments, offers, order state, outbox durability, and rider capacity invariants.
+
+13. **SSE Tracking, Redis Pub/Sub & Haversine ETA (Milestone 4)**:
+    - **Why SSE over WebSockets**: Order tracking is strictly unidirectional (server -> client), runs over standard HTTP/1.1 & HTTP/2, works seamlessly with Bearer JWT headers, supports proxy-safe `X-Accel-Buffering: no`, and avoids WebSocket upgrade/heartbeat complexity.
+    - **Subscribe-before-snapshot**: `GET /api/orders/:id/track` subscribes to Redis Pub/Sub (`order:events:<orderId>`) and buffers incoming events *before* reading the authoritative PostgreSQL snapshot so no state change is lost during setup.
+    - **Ref-counted fanout**: A single shared Redis subscriber serves all simultaneous viewers per order in-process, unsubscribing automatically when the last client disconnects.
+    - **ETA assumptions**: Uses Haversine great-circle distance divided by configurable `AVERAGE_RIDER_SPEED_KMH` (default `25`). Before pickup: `rider -> restaurant -> customer`; after pickup: `rider -> customer`; `DELIVERED`: `0`; missing/offline/cancelled: `null`. Always flagged as an estimate (`is_estimate: true`), never claiming live traffic data.
+
+14. **Grounded AI Support & Tool Authorization (Milestone 4)**:
+    - `POST /api/support/ask` exposes five read-only tools (`get_order_status`, `get_rider_location`, `get_order_eta`, `get_order_timeline`, `get_delay_reason`).
+    - Every tool validates arguments with Zod, pins queries to the authorized `order_id`, and rejects cross-customer access before returning data.
+    - Customer questions are wrapped as untrusted input with a strict grounding system prompt, bounded iterations (`AI_MAX_TOOL_ITERATIONS`), and `AbortController` timeout (`AI_REQUEST_TIMEOUT_MS`).
+    - When `GEMINI_API_KEY` is missing or the provider errors/times out, the API returns a clearly labeled `mode: "deterministic_fallback"` response computed solely from live PostgreSQL/Redis data.

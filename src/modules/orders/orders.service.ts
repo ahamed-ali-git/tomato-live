@@ -7,6 +7,7 @@ import {
   NotFoundError,
 } from '../../utils/errors.js';
 import { computeRequestHash } from '../../utils/hash.js';
+import { publishOrderLifecycleEvent } from '../tracking/tracking.service.js';
 import type {
   CreateOrderInput,
   OrderResponse,
@@ -385,6 +386,15 @@ export class OrdersService {
       }
 
       await client.query('COMMIT');
+
+      const trackingEventType =
+        targetStatus === 'DELIVERED'
+          ? 'order.delivered'
+          : targetStatus === 'CANCELLED'
+            ? 'order.cancelled'
+            : 'order.status_changed';
+      void publishOrderLifecycleEvent(orderId, trackingEventType);
+
       return updated;
     } catch (err) {
       await client.query('ROLLBACK');

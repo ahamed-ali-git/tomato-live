@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Tomato Live API',
     version: '0.1.0',
     description:
-      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Currently implementing Milestones 1–3 (Auth, RBAC, Validation, Health, Docs, Eval Actors, Idempotent Orders, State Machine, Transactional Outbox, Signed Payment Webhooks, Redis GEO Location Tracking, BullMQ Dispatch, and Atomic Offer Acceptance).',
+      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Milestones 1–4 complete: Auth, RBAC, Eval Actors, Idempotent Orders, State Machine, Transactional Outbox, Signed Payment Webhooks, Redis GEO, BullMQ Dispatch, Atomic Offer Acceptance, Real-Time SSE Tracking, Haversine ETA, and Grounded AI Support.',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local development server' }],
   components: {
@@ -517,6 +517,92 @@ export const openApiSpec = {
           '403': { description: 'Forbidden (not owning rider)' },
           '404': { description: 'Offer or order not found' },
           '409': { description: 'Offer expired, order not READY, already assigned, or rider full/offline' },
+        },
+      },
+    },
+    '/api/orders/{id}/track': {
+      get: {
+        summary: 'Subscribe to real-time order tracking via SSE',
+        description:
+          'Owning customer only via Authorization Bearer JWT (never query params). Uses Redis Pub/Sub ref-counted fanout and sends an immediate PostgreSQL order snapshot upon connect/reconnect. Events: order.snapshot, order.status_changed, order.rider_assigned, rider.location_updated, order.eta_updated, rider.offline, order.delivered, order.cancelled.',
+        tags: ['Tracking'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': { description: 'text/event-stream SSE connection established' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (not owning customer)' },
+          '404': { description: 'Order not found' },
+        },
+      },
+    },
+    '/api/support/ask': {
+      post: {
+        summary: 'Grounded AI customer support assistant',
+        description:
+          'Answers questions about the authenticated customer order using read-only, ownership-enforced tools (get_order_status, get_rider_location, get_order_eta, get_order_timeline, get_delay_reason). Uses Gemini function calling when GEMINI_API_KEY is configured, and falls back to a clearly marked deterministic_fallback mode grounded in real PostgreSQL/Redis data on missing key or provider failure.',
+        tags: ['Support'],
+        security: [{ BearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['order_id', 'question'],
+                properties: {
+                  order_id: { type: 'string', format: 'uuid' },
+                  question: { type: 'string', example: 'Where is my order?' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Grounded support response',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    order_id: { type: 'string', format: 'uuid' },
+                    answer: { type: 'string' },
+                    order_status: { type: 'string' },
+                    delay_reason: {
+                      type: 'string',
+                      enum: [
+                        'PAYMENT_PENDING',
+                        'RESTAURANT_PREPARING',
+                        'RIDER_NOT_ASSIGNED',
+                        'RIDER_OFFLINE',
+                        'DELIVERY_IN_PROGRESS',
+                        'NO_DELAY_DETECTED',
+                        'UNKNOWN',
+                      ],
+                    },
+                    eta_seconds: { type: 'integer', nullable: true },
+                    evidence: { type: 'array', items: { type: 'string' } },
+                    data_timestamp: { type: 'string', format: 'date-time' },
+                    mode: { type: 'string', enum: ['llm_tool_calling', 'deterministic_fallback'] },
+                    tools_used: { type: 'array', items: { type: 'string' } },
+                    fallback_reason: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Validation error' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (not owning customer)' },
+          '404': { description: 'Order not found' },
         },
       },
     },

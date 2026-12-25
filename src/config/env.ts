@@ -24,6 +24,13 @@ const envSchema = z.object({
   DISPATCH_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   DISPATCH_RETRY_DELAY_MS: z.coerce.number().int().min(100).max(60_000).default(5000),
   OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(100).max(30_000).default(1000),
+  AVERAGE_RIDER_SPEED_KMH: z.coerce.number().positive().max(120).default(25),
+  SSE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
+  AI_PROVIDER: z.enum(['gemini', 'none']).default('gemini'),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.0-flash'),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(15_000),
+  AI_MAX_TOOL_ITERATIONS: z.coerce.number().int().min(1).max(10).default(4),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

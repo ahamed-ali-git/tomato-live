@@ -14,6 +14,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .min(12, 'PAYMENT_WEBHOOK_SECRET must be at least 12 characters long'),
+  PAYMENT_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

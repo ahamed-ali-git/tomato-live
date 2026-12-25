@@ -11,6 +11,7 @@ describe('env & jwt utilities', () => {
     process.env.JWT_SECRET = TEST_SECRET;
     process.env.JWT_EXPIRES_IN = '1h';
     process.env.ENABLE_EVAL_ACTORS = 'true';
+    process.env.PAYMENT_WEBHOOK_SECRET = 'unit-test-webhook-secret-value';
     resetEnvCache();
   });
 

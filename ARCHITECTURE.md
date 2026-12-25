@@ -69,4 +69,25 @@ tests/
 
 5. **Dual Integration Test Strategy**:
    - `tests/integration/m1-api.test.ts` exercises HTTP routing, Zod validation, JWT auth, RBAC, ownership, and error handling deterministically with in-memory repositories.
-   - `tests/integration/postgres-redis.test.ts` verifies the real PostgreSQL 16 schema (tables, constraints, indexes), Redis connectivity, `PostgresAuthRepository`, `provisionAdminFromEnv()`, `PostgresEvalActorsRepository`, and `GET /health` end-to-end against live containers.
+   - `tests/integration/postgres-redis.test.ts` and `tests/integration/m2-orders-payments.test.ts` verify real PostgreSQL 16 schemas, Redis connectivity, concurrency-safe idempotency, row-level locking, outbox creation, and signed webhooks end-to-end against live containers.
+
+6. **Concurrency-Safe Idempotency (Milestone 2)**:
+   - `POST /api/orders` requires an `Idempotency-Key` header scoped to `(idempotency_key, actor_id, endpoint)` in `idempotency_records` (`UNIQUE`).
+   - Request bodies are deterministically hashed with recursive sorted-key canonical JSON + SHA-256 (`src/utils/hash.ts`).
+   - A transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock(hashtextextended(...))`) serializes concurrent requests sharing the same `(actor_id, endpoint, idempotency_key)`. Same hash replays the stored order (`x-idempotent-replay: true`); different hash returns `409 CONFLICT`.
+
+7. **Order State Machine & Row-Level Locking (Milestone 2)**:
+   - Legal lifecycle: `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`.
+   - Terminal states (`DELIVERED`, `CANCELLED`) reject all further transitions.
+   - `ACCEPTED` requires `orders.payment_status = 'captured'`.
+   - Cancellation rules: customer may cancel `PLACED`; owning restaurant may cancel `PLACED` or `ACCEPTED`; admin may cancel any non-terminal state (to be coordinated with assignment cleanup and rider capacity release in Milestone 3).
+   - Transitions run inside a PostgreSQL transaction using `SELECT ... FROM orders WHERE id = $1 FOR UPDATE OF o` and append an audit record to `order_events`.
+
+8. **Transactional Dispatch Outbox (Milestone 2)**:
+   - Migration `002_milestone2_schema.sql` adds `dispatch_outbox` with `UNIQUE (order_id, event_type)`.
+   - Transitioning an order to `READY` inserts a `pending` `order.ready` outbox record in the same PostgreSQL transaction (`ON CONFLICT DO NOTHING`), ensuring durable, at-most-once dispatch intent without assigning riders inside the HTTP request.
+
+9. **HMAC-SHA256 Payment Webhook & Replay Protection (Milestone 2)**:
+   - `POST /api/payments/webhook` is mounted with `express.raw({ type: 'application/json' })` **before** global `express.json()` so HMAC-SHA256 is computed over the exact transmitted bytes (`<timestamp>.<raw_request_body>`).
+   - Signatures are validated with `crypto.timingSafeEqual` and a configurable timestamp replay window (`PAYMENT_WEBHOOK_TOLERANCE_SECONDS`, default `300`).
+   - Event deduplication uses a `UNIQUE` constraint on `payments.event_id`, amounts are compared in integer paise, and payment capture updates `orders.payment_status = 'captured'` and writes an `order_events` entry atomically.

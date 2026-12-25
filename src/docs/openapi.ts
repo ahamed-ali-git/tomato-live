@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Tomato Live API',
     version: '0.1.0',
     description:
-      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Currently implementing Milestone 1 (Auth, RBAC, Validation, Error Handling, Health, Docs, and Eval Actors).',
+      'Real-time food delivery dispatch and tracking backend for the India AI Open Round 2 challenge. Currently implementing Milestones 1 & 2 (Auth, RBAC, Validation, Health, Docs, Eval Actors, Idempotent Orders, State Machine, Transactional Dispatch Outbox, and HMAC-SHA256 Payment Webhooks).',
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local development server' }],
   components: {
@@ -231,6 +231,174 @@ export const openApiSpec = {
           },
           '400': { description: 'Validation error' },
           '403': { description: 'Evaluation hook disabled' },
+        },
+      },
+    },
+    '/api/orders': {
+      post: {
+        summary: 'Create a new order (idempotent)',
+        description:
+          'Requires customer JWT and Idempotency-Key header. Scoped by (actor_id, endpoint, idempotency_key) inside a PostgreSQL transaction using pg_advisory_xact_lock + UNIQUE constraint. Same key & same body replays original order (x-idempotent-replay: true); same key & different body returns 409 CONFLICT. Canonical schema validates restaurant existence, item quantities, exact total in paise, and delivery coordinates.',
+        tags: ['Orders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'Idempotency-Key',
+            in: 'header',
+            required: true,
+            schema: { type: 'string', minLength: 1, maxLength: 200 },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['restaurant_id', 'items', 'total', 'delivery_address', 'delivery_lat', 'delivery_lng'],
+                properties: {
+                  restaurant_id: { type: 'string', format: 'uuid' },
+                  items: {
+                    type: 'array',
+                    minItems: 1,
+                    items: {
+                      type: 'object',
+                      required: ['name', 'quantity', 'unit_price'],
+                      properties: {
+                        name: { type: 'string' },
+                        quantity: { type: 'integer', minimum: 1 },
+                        unit_price: { type: 'number', example: 250.0 },
+                      },
+                    },
+                  },
+                  total: { type: 'number', example: 299.5 },
+                  delivery_address: { type: 'string' },
+                  delivery_lat: { type: 'number', example: 12.9716 },
+                  delivery_lng: { type: 'number', example: 77.5946 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Order created (or replayed from idempotency record)' },
+          '400': { description: 'Validation error or missing Idempotency-Key or total mismatch' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Only customers can create orders' },
+          '404': { description: 'Restaurant not found' },
+          '409': { description: 'Idempotency-Key reused with a different request payload' },
+        },
+      },
+    },
+    '/api/orders/{id}': {
+      get: {
+        summary: 'Retrieve an order by ID',
+        description:
+          'Accessible only to the owning customer, owning restaurant, assigned rider, or admin.',
+        tags: ['Orders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        responses: {
+          '200': { description: 'Order details' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Order not found' },
+        },
+      },
+    },
+    '/api/orders/{id}/status': {
+      post: {
+        summary: 'Transition order status',
+        description:
+          'Legal lifecycle: PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED. Cancellation rules: customer may cancel PLACED; owning restaurant may cancel PLACED or ACCEPTED; admin may cancel any non-terminal state. ACCEPTED requires verified payment (payment_status = captured). READY atomically inserts a dispatch intent into dispatch_outbox. Uses SELECT ... FOR UPDATE row-level locking and appends to order_events.',
+        tags: ['Orders'],
+        security: [{ BearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: {
+                  status: {
+                    type: 'string',
+                    enum: ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'],
+                  },
+                  reason: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Order status updated' },
+          '400': { description: 'Validation error' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden for actor/role' },
+          '404': { description: 'Order not found' },
+          '409': { description: 'Illegal transition, terminal state, or unpaid order acceptance' },
+        },
+      },
+    },
+    '/api/payments/webhook': {
+      post: {
+        summary: 'Receive signed payment webhook events',
+        description:
+          'Verifies HMAC-SHA256 over "<timestamp>.<raw_request_body>" using PAYMENT_WEBHOOK_SECRET and constant-time comparison. Enforces replay window via PAYMENT_WEBHOOK_TOLERANCE_SECONDS (default 300s). Deduplicates event IDs via UNIQUE constraint on payments.event_id and validates exact amount match in paise.',
+        tags: ['Payments'],
+        parameters: [
+          {
+            name: 'X-Signature',
+            in: 'header',
+            required: true,
+            schema: { type: 'string', example: 't=1700000000,v1=<hex_hmac_sha256>' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['id', 'type', 'data'],
+                properties: {
+                  id: { type: 'string', example: 'evt_123' },
+                  type: { type: 'string', example: 'payment.succeeded' },
+                  data: {
+                    type: 'object',
+                    required: ['order_id', 'amount'],
+                    properties: {
+                      order_id: { type: 'string', format: 'uuid' },
+                      amount: { type: 'number', example: 299.5 },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Payment webhook processed' },
+          '400': { description: 'Validation error or amount mismatch' },
+          '401': { description: 'Missing, malformed, forged, or expired signature' },
+          '404': { description: 'Order not found' },
+          '409': { description: 'Duplicate event ID or order already paid' },
         },
       },
     },

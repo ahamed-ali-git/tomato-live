@@ -14,12 +14,18 @@ import {
   type EvalActorsRepository,
 } from './modules/eval/eval.service.js';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes.js';
+import { createOrdersRouter } from './modules/orders/orders.routes.js';
+import { OrdersService } from './modules/orders/orders.service.js';
+import { createPaymentsRouter } from './modules/payments/payments.routes.js';
+import { PaymentsService } from './modules/payments/payments.service.js';
 import { logger } from './utils/logger.js';
 
 export interface AppDependencies {
   authRepo?: AuthRepository;
   evalRepo?: EvalActorsRepository;
   healthDeps?: HealthDependencies;
+  ordersService?: OrdersService;
+  paymentsService?: PaymentsService;
 }
 
 export function createApp(deps: AppDependencies = {}) {
@@ -28,7 +34,6 @@ export function createApp(deps: AppDependencies = {}) {
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cors());
-  app.use(express.json({ limit: '1mb' }));
 
   app.use((req, res, next) => {
     const incomingId = req.headers['x-request-id'];
@@ -48,6 +53,12 @@ export function createApp(deps: AppDependencies = {}) {
     }),
   );
 
+  // Payment webhook MUST be mounted before express.json() so HMAC-SHA256
+  // verification uses the exact raw request body bytes.
+  app.use('/api/payments', createPaymentsRouter(deps.paymentsService ?? new PaymentsService()));
+
+  app.use(express.json({ limit: '1mb' }));
+
   // Health & API documentation
   app.use('/health', createHealthRouter(deps.healthDeps));
   app.get('/docs/openapi.json', (_req, res) => {
@@ -58,6 +69,9 @@ export function createApp(deps: AppDependencies = {}) {
   // Milestone 1 routes
   app.use('/api/auth', createAuthRouter(deps.authRepo ?? new PostgresAuthRepository()));
   app.use('/api/eval', createEvalRouter(deps.evalRepo ?? new PostgresEvalActorsRepository()));
+
+  // Milestone 2 routes
+  app.use('/api/orders', createOrdersRouter(deps.ordersService ?? new OrdersService()));
 
   // Centralized 404 & error handling
   app.use(notFoundHandler);

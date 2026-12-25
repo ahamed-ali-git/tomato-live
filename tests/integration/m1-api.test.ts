@@ -102,6 +102,7 @@ describe('Milestone 1 API integration tests', () => {
     process.env.JWT_EXPIRES_IN = '1h';
     process.env.BCRYPT_ROUNDS = '4';
     process.env.ENABLE_EVAL_ACTORS = 'true';
+    process.env.PAYMENT_WEBHOOK_SECRET = 'integration-test-webhook-secret';
     resetEnvCache();
 
     authRepo = new InMemoryAuthRepository();

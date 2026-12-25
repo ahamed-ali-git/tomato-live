@@ -1,0 +1,72 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/auth.js';
+import { requireRoles } from '../../middleware/rbac.js';
+import { validate } from '../../middleware/validate.js';
+import { BadRequestError } from '../../utils/errors.js';
+import {
+  createOrderSchema,
+  orderIdParamSchema,
+  transitionOrderStatusSchema,
+} from './orders.schemas.js';
+import { OrdersService } from './orders.service.js';
+
+export function createOrdersRouter(service: OrdersService = new OrdersService()): Router {
+  const router = Router();
+
+  router.post(
+    '/',
+    authenticate,
+    requireRoles('customer'),
+    validate({ body: createOrderSchema }),
+    async (req, res, next) => {
+      try {
+        const rawKey = req.headers['idempotency-key'];
+        const idempotencyKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+        if (!idempotencyKey || idempotencyKey.length > 200) {
+          throw new BadRequestError('A valid Idempotency-Key header (1-200 chars) is required');
+        }
+
+        const result = await service.createOrder(req.user!, idempotencyKey, req.body);
+        res.setHeader('x-idempotent-replay', result.replayed ? 'true' : 'false');
+        res.status(result.statusCode).json(result.order);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/:id',
+    authenticate,
+    validate({ params: orderIdParamSchema }),
+    async (req, res, next) => {
+      try {
+        const order = await service.getOrderById(req.user!, req.params.id as string);
+        res.status(200).json(order);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/:id/status',
+    authenticate,
+    validate({ params: orderIdParamSchema, body: transitionOrderStatusSchema }),
+    async (req, res, next) => {
+      try {
+        const updated = await service.transitionOrderStatus(
+          req.user!,
+          req.params.id as string,
+          req.body.status,
+          req.body.reason,
+        );
+        res.status(200).json(updated);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  return router;
+}

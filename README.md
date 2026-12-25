@@ -2,9 +2,9 @@
 
 Real-time food delivery dispatch and tracking backend built for the **India AI Open Round 2 Software Engineer (Backend)** challenge.
 
-## Current Status: Milestone 1
+## Current Status: Milestone 2 Complete
 
-Implemented in Milestone 1:
+Implemented in Milestones 1 & 2:
 - TypeScript + Express modular backend
 - Docker Compose configuration for PostgreSQL 16 and Redis 7
 - SQL database migrations covering `users`, `restaurants`, `riders`, `orders`, `assignments`, `offers`, `payments`, `order_events`, and `idempotency_records`
@@ -96,10 +96,16 @@ npm run dev
 - `GET /api/auth/actors/:ownerId/profile` — Owner-or-admin verification route
 - `POST /api/eval/actors` — Provision test riders, restaurants, and customers (requires `ENABLE_EVAL_ACTORS=true`)
 
+## API Endpoints (Milestone 2)
+
+- `POST /api/orders` — Create an order (`customer` JWT + required `Idempotency-Key` header)
+- `GET /api/orders/:id` — Retrieve an order (owning customer, owning restaurant, assigned rider, or admin)
+- `POST /api/orders/:id/status` — Transition order status (`PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`, plus cancellation rules)
+- `POST /api/payments/webhook` — Process HMAC-SHA256 signed payment webhook events (`X-Signature: t=<unix>,v1=<hex>`)
+
 ## Upcoming Milestones (Not Yet Started)
 
-- **M2**: Order state machine & idempotent order creation
-- **M3**: Redis GEO rider locations & 60-second offline detection
+- **M3**: Asynchronous nearest-rider dispatch (BullMQ outbox worker, 30s offers, concurrency-safe capacity) & Redis GEO rider locations
 - **M4**: Asynchronous nearest-rider dispatch (BullMQ, 30s offers, concurrency-safe capacity)
 - **M5**: Real-time SSE tracking & ETA
 - **M6**: HMAC-SHA256 payment webhook with replay protection
